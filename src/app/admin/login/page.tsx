@@ -15,32 +15,56 @@ export default function AdminLogin() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  async function handleLogin(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setLoading(true);
-    setError("");
+ 
+async function handleLogin(e: React.FormEvent<HTMLFormElement>) {
+  e.preventDefault();
+  setLoading(true);
+  setError("");
 
-    const { error: loginError } =
-      await supabase.auth.signInWithPassword({ email, password });
+  try {
+    const { data: authData, error: loginError } =
+      await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
 
     if (loginError) {
-      setError("Invalid email or password.");
+      console.error("Supabase Login Error:", loginError);
+      setError(`Login failed: ${loginError.message}`);
       setLoading(false);
       return;
     }
 
-    const { data, error: adminError } = await supabase.rpc("is_admin");
+    console.log("Authenticated user:", authData.user.id);
 
-    if (adminError || data !== true) {
+    const { data, error: adminError } =
+      await supabase.rpc("is_admin");
+
+    if (adminError) {
+      console.error("Admin verification error:", adminError);
+      setError(`Admin verification failed: ${adminError.message}`);
       await supabase.auth.signOut();
-      setError("You do not have admin access.");
+      setLoading(false);
+      return;
+    }
+
+    if (data !== true) {
+      await supabase.auth.signOut();
+      setError("Login successful, but this user does not have admin access.");
       setLoading(false);
       return;
     }
 
     router.replace("/admin/dashboard");
     router.refresh();
+
+  } catch (err) {
+    console.error("Unexpected login error:", err);
+    setError("Something went wrong. Please try again.");
+    setLoading(false);
   }
+}
+
 
   return (
     <main className="min-h-screen flex items-center justify-center bg-green-50 px-4">
