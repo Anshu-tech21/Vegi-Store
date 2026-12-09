@@ -323,12 +323,13 @@ const updateQuantity = (
                   key={vegetable.id}
                   className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5"
                 >
-                  <div className="h-44 bg-green-50 rounded-xl overflow-hidden flex items-center justify-center">
+                 <div className="h-52 w-full bg-white rounded-xl overflow-hidden flex items-center justify-center border border-gray-100">
                     {imageUrl ? (
                       <img
                         src={imageUrl}
                         alt={vegetable.name}
-                        className="h-full w-full object-cover"
+                        loading="lazy"
+                        className="h-full w-full object-contain p-2"
                       />
                     ) : (
                       <Leaf size={48} className="text-green-300" />
