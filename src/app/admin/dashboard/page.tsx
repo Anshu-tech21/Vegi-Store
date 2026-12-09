@@ -4,7 +4,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { Plus, Pencil, Trash2, LogOut, X, ImagePlus } from "lucide-react";
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  LogOut,
+  X,
+  ImagePlus,
+  Camera,
+  Upload,
+  Image as ImageIcon,
+} from "lucide-react";
 
 type Vegetable = {
   id: string;
@@ -33,7 +43,10 @@ export default function AdminDashboard() {
   const [price, setPrice] = useState("");
   const [stock, setStock] = useState("");
   const [available, setAvailable] = useState(true);
+
   const [image, setImage] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [removeExistingImage, setRemoveExistingImage] = useState(false);
 
   const loadProducts = useCallback(async () => {
     const { data, error } = await supabase
@@ -76,6 +89,41 @@ export default function AdminDashboard() {
     initialize();
   }, [supabase, router, loadProducts]);
 
+  // Create a temporary preview URL for selected/captured images.
+  useEffect(() => {
+    if (!image) {
+      setImagePreview(null);
+      return;
+    }
+
+    const url = URL.createObjectURL(image);
+    setImagePreview(url);
+
+    return () => URL.revokeObjectURL(url);
+  }, [image]);
+
+  function handleImageChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setMessage("Please select a valid image.");
+      e.target.value = "";
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setMessage("Image size must be less than 5 MB.");
+      e.target.value = "";
+      return;
+    }
+
+    setMessage("");
+    setImage(file);
+    setRemoveExistingImage(false);
+  }
+
   function resetForm() {
     setEditingId(null);
     setName("");
@@ -84,12 +132,18 @@ export default function AdminDashboard() {
     setStock("");
     setAvailable(true);
     setImage(null);
+    setRemoveExistingImage(false);
 
-    const fileInput = document.getElementById(
+    const cameraInput = document.getElementById(
+      "product-camera"
+    ) as HTMLInputElement | null;
+
+    const uploadInput = document.getElementById(
       "product-image"
     ) as HTMLInputElement | null;
 
-    if (fileInput) fileInput.value = "";
+    if (cameraInput) cameraInput.value = "";
+    if (uploadInput) uploadInput.value = "";
   }
 
   function startEditing(product: Vegetable) {
@@ -100,8 +154,34 @@ export default function AdminDashboard() {
     setStock(String(product.stock_grams));
     setAvailable(product.is_available);
     setImage(null);
+    setRemoveExistingImage(false);
+    setMessage("");
 
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function removeImage() {
+    setImage(null);
+    setRemoveExistingImage(true);
+
+    const cameraInput = document.getElementById(
+      "product-camera"
+    ) as HTMLInputElement | null;
+
+    const uploadInput = document.getElementById(
+      "product-image"
+    ) as HTMLInputElement | null;
+
+    if (cameraInput) cameraInput.value = "";
+    if (uploadInput) uploadInput.value = "";
+  }
+
+  function getImageUrl(path: string | null) {
+    if (!path) return null;
+
+    return supabase.storage
+      .from("vegetable-images")
+      .getPublicUrl(path).data.publicUrl;
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -113,17 +193,27 @@ export default function AdminDashboard() {
       return;
     }
 
-    if (Number(price) <= 0 || Number(stock) < 0) {
+    if (
+      !Number.isFinite(Number(price)) ||
+      !Number.isFinite(Number(stock)) ||
+      Number(price) <= 0 ||
+      Number(stock) < 0
+    ) {
       setMessage("Enter a valid price and stock quantity.");
       return;
     }
 
     setSaving(true);
 
-    let imagePath: string | null =
-      editingId
-        ? products.find((p) => p.id === editingId)?.image_path ?? null
-        : null;
+    const existingProduct = editingId
+      ? products.find((p) => p.id === editingId)
+      : null;
+
+    const oldImagePath = existingProduct?.image_path ?? null;
+
+    let imagePath: string | null = removeExistingImage
+      ? null
+      : oldImagePath;
 
     if (image) {
       const safeName = image.name.replace(/[^a-zA-Z0-9.-]/g, "-");
@@ -164,7 +254,15 @@ export default function AdminDashboard() {
       return;
     }
 
+    // Remove the old storage image only after the database update succeeds.
+    if (oldImagePath && oldImagePath !== imagePath) {
+      await supabase.storage
+        .from("vegetable-images")
+        .remove([oldImagePath]);
+    }
+
     setMessage(editingId ? "Product updated!" : "Product added!");
+
     resetForm();
     await loadProducts();
     setSaving(false);
@@ -216,14 +314,6 @@ export default function AdminDashboard() {
     router.replace("/admin/login");
   }
 
-  function getImageUrl(path: string | null) {
-    if (!path) return null;
-
-    return supabase.storage
-      .from("vegetable-images")
-      .getPublicUrl(path).data.publicUrl;
-  }
-
   if (loading || !authorized) {
     return (
       <main className="flex min-h-screen items-center justify-center">
@@ -231,6 +321,18 @@ export default function AdminDashboard() {
       </main>
     );
   }
+
+  const existingImage = editingId
+    ? getImageUrl(
+        products.find((p) => p.id === editingId)?.image_path ?? null
+      )
+    : null;
+
+  const displayedImage = imagePreview
+    ? imagePreview
+    : removeExistingImage
+      ? null
+      : existingImage;
 
   return (
     <main className="min-h-screen bg-gray-50 px-4 py-8 text-gray-900 sm:px-8">
@@ -336,32 +438,98 @@ export default function AdminDashboard() {
               />
             </div>
 
+            {/* Product Image Section */}
             <div className="sm:col-span-2">
-              <label className="mb-2 block text-sm font-medium">
+              <label className="mb-3 block text-sm font-semibold">
                 Product Image
               </label>
 
-              <label
-                htmlFor="product-image"
-                className="flex cursor-pointer items-center justify-center gap-3 rounded-xl border-2 border-dashed p-6 text-gray-600 hover:border-green-600 hover:text-green-700"
-              >
-                <ImagePlus size={24} />
-                {image ? image.name : "Choose image from your device"}
-              </label>
+              <div className="grid gap-3 sm:grid-cols-2">
 
-              <input
-                id="product-image"
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) =>
-                  setImage(e.target.files?.[0] ?? null)
-                }
-              />
+                {/* FIRST OPTION: TAKE PHOTO */}
+                <label
+                  htmlFor="product-camera"
+                  className="flex cursor-pointer items-center justify-center gap-3 rounded-xl border-2 border-green-600 bg-green-50 p-5 font-semibold text-green-800 transition hover:bg-green-100"
+                >
+                  <Camera size={25} />
+                  <span>Take Photo</span>
+                </label>
 
-              {editingId && !image && (
+                <input
+                  id="product-camera"
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={handleImageChange}
+                />
+
+                {/* SECOND OPTION: UPLOAD IMAGE */}
+                <label
+                  htmlFor="product-image"
+                  className="flex cursor-pointer items-center justify-center gap-3 rounded-xl border-2 border-dashed border-gray-300 bg-white p-5 font-semibold text-gray-700 transition hover:border-green-600 hover:bg-green-50"
+                >
+                  <Upload size={25} />
+                  <span>Upload Image</span>
+                </label>
+
+                <input
+                  id="product-image"
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleImageChange}
+                />
+              </div>
+
+              <p className="mt-2 text-xs text-gray-500">
+                Take a photo using your device camera or select an image
+                from your gallery. Maximum size: 5 MB.
+              </p>
+
+              {/* IMAGE PREVIEW */}
+              {displayedImage ? (
+                <div className="mt-5 rounded-xl border bg-gray-50 p-4">
+                  <div className="mb-3 flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-sm font-semibold">
+                      <ImageIcon size={18} className="text-green-700" />
+                      Image Preview
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={removeImage}
+                      className="flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-red-600 hover:bg-red-50"
+                    >
+                      <Trash2 size={15} />
+                      Remove
+                    </button>
+                  </div>
+
+                  <img
+                    src={displayedImage}
+                    alt="Vegetable preview"
+                    className="h-56 w-full rounded-lg object-contain bg-white"
+                  />
+
+                  {image && (
+                    <p className="mt-2 truncate text-xs text-gray-500">
+                      {image.name}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="mt-4 flex flex-col items-center justify-center rounded-xl border border-dashed bg-gray-50 p-8 text-gray-400">
+                  <ImagePlus size={35} />
+                  <p className="mt-2 text-sm">
+                    No image selected
+                  </p>
+                </div>
+              )}
+
+              {editingId && !image && !removeExistingImage && existingImage && (
                 <p className="mt-2 text-xs text-gray-500">
-                  Leave empty to keep the existing image.
+                  Your existing image will be kept unless you replace or remove it.
                 </p>
               )}
             </div>
@@ -406,6 +574,7 @@ export default function AdminDashboard() {
           </form>
         </section>
 
+        {/* PRODUCT LIST */}
         <section>
           <div className="mb-5 flex items-center justify-between">
             <h2 className="text-xl font-bold">Your Products</h2>
