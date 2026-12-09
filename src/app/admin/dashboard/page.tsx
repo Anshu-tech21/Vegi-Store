@@ -601,7 +601,7 @@ export default function AdminDashboard() {
                       <img
                         src={imageUrl}
                         alt={product.name}
-                        className="h-44 w-full object-cover"
+                        className="h-44 w-full object-contain bg-white"
                       />
                     ) : (
                       <div className="flex h-44 items-center justify-center bg-green-50 text-green-700">
